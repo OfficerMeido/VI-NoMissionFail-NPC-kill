@@ -1,4 +1,4 @@
-# VI No Mission Fail 1.1 for VODKA
+# VI No Mission Fail 1.2 for VODKA
 
 A native mod (`.asi`) for VODKA, for the Xbox Series build of GTA VI (`game_scarlett_master.exe`, version **1.0.2.1**).
 
@@ -34,6 +34,11 @@ You don't need a settings file. To change something, copy `optional/VI-NoMission
 | `enabled` | `1` | Turns the mod on or off |
 | `hide_hits` | `1` | Also hides it when the player character only hurts a friendly mission character |
 | `any_killer` | `0` | Also hides deaths the player character did not cause. Untested, can break story deaths |
+
+## Changes
+
+- **1.2**: fixed missions still failing a few seconds after a kill, when the mission lets go of the character who died. The mod now also covers questions like who killed him, with what and when.
+- **1.1**: killing your partner no longer gets you wasted.
 
 ## How it works
 
