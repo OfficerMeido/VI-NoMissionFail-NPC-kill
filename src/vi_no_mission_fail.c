@@ -25,7 +25,7 @@ typedef unsigned short WCHAR;
 #else
 #define ABI
 #endif
-#define VERSION "1.1"
+#define VERSION "1.2"
 
 /* ---- game addresses (offsets in the image) ---- */
 #define PED_RVA 0xAB56E38u         /* player ped pointer */
@@ -58,8 +58,8 @@ static CH ch[NCH];
 static CH *hid[64]; static volatile u32 nhid;
 typedef struct { volatile u32 ready; u32 t, id; int health; u8 state, why, fought, hurt, rel, relp, origin, q, k1, k2, k3, known, ko, partner; } LINE;
 static LINE line[NLINE]; static volatile u32 nline;
-static u64 g_base, g_real[24];
-static volatile u32 g_now, g_hidtime, g_lies[24], g_asks[24];
+static u64 g_base, g_real[32];
+static volatile u32 g_now, g_hidtime, g_lies[32], g_asks[32];
 static int g_on = 1, g_any, g_hurt = 1;
 
 static u32 since(u32 t) { int d = (int)(g_now - t); return d < 0 ? 0 : (u32)d; }
@@ -86,11 +86,14 @@ static int is_partner(u64 ped) {
     }
     return ped == g_partner;
 }
-/* the memory of one mission character or the partner; 0 for anyone else (street people, police, the player) */
+/* the memory of one mission character or the partner; 0 for anyone else (street people, police, the player).
+   Someone who is already known stays known: a mission can let a character go (SET_PED_AS_NO_LONGER_NEEDED), which makes him an
+   ordinary person for the game, and still ask whether he is dead in the same frame. */
 static CH *get(u64 ped) {
     if (!ped || *(u8 *)(ped + 0x30) != 3 || ped == *(volatile u64 *)(g_base + PED_RVA)) return 0;
     u32 o = origin(ped), id = *(u32 *)(ped + 0x9C); int partner = is_partner(ped);
-    if ((o != 6 && o != 7 && !partner) || !id) return 0;
+    if (!id) return 0;
+    int mission = o == 6 || o == 7 || partner;
     u32 h = (id * 0x9E3779B1u) >> 22; CH *old = 0;
     for (u32 i = 0; i < 16; i++) {
         CH *c = &ch[(h + i) & (NCH - 1)];
@@ -98,7 +101,7 @@ static CH *get(u64 ped) {
         if (!c->id) { old = c; break; }
         if (c->state != 1 && (!old || c->checked < old->checked)) old = c;
     }
-    if (!old) return 0;
+    if (!old || !mission) return 0;
     u8 *p = (u8 *)old; for (u32 i = 0; i < sizeof *old; i++) ((volatile u8 *)p)[i] = 0;
     old->origin = (u8)o; old->rel = old->relp = 255; old->partner = (u8)partner; old->id = id;
     return old;
@@ -246,6 +249,29 @@ static ABI u32 h_kind(REF *r, REF *by, u32 a, u32 b, u32 c, u32 d) {
     return hurtq(ped_of(&k), ped_of(&m), 0, v, 15);
 }
 
+/* 'who, when and how was he killed?' - a hidden character has no killer, no cause and no time of death */
+static int no_death(u64 ped, u32 q) { return ped && get(ped) && is_down(ped) && judge(0, ped, 1, q); }
+static ABI u32 h_last_by(REF *r, REF *by, u32 a, u32 b) {
+    REF k = *r, m = *by; u32 v = ((ABI u32 (*)(REF *, REF *, u32, u32))g_real[21])(r, by, a, b) & 255;
+    return hurtq(ped_of(&k), ped_of(&m), 0, v, 21);
+}
+static ABI u32 h_any_vehicle(REF *r) { REF k = *r; u32 v = ((Q1)g_real[29])(r) & 255; return hurtq(ped_of(&k), 0, 1, v, 29); }
+static ABI REF *k_killer(REF *out, u64 ent, u64 x) {
+    REF *o = ((ABI REF *(*)(REF *, u64, u64))g_real[22])(out, ent, x);
+    if (ent && no_death(ent, 22)) out->a = out->b = 0;
+    return o;
+}
+static ABI REF *k_source(REF *out, REF *r) {
+    REF k = *r, *o = ((ABI REF *(*)(REF *, REF *))g_real[23])(out, r);
+    if (no_death(ped_of(&k), 23)) out->a = out->b = 0;
+    return o;
+}
+static ABI u32 k_cause(REF *r) { REF k = *r; u32 v = ((Q1)g_real[24])(r); return v && no_death(ped_of(&k), 24) ? 0 : v; }
+static ABI u32 k_time(REF *r) { REF k = *r; u32 v = ((Q1)g_real[25])(r); return v && no_death(ped_of(&k), 25) ? 0 : v; }
+static ABI u32 k_stealth(u64 ped) { u32 v = ((ABI u32 (*)(u64))g_real[26])(ped) & 255; return v && no_death(ped, 26) ? 0 : v; }
+static ABI u32 k_takedown(u64 ped) { u32 v = ((ABI u32 (*)(u64))g_real[27])(ped) & 255; return v && no_death(ped, 27) ? 0 : v; }
+static ABI u32 k_headshot(REF *r) { REF k = *r; u32 v = ((Q1)g_real[28])(r) & 255; return v && no_death(ped_of(&k), 28) ? 0 : v; }
+
 /* ---- messages ----
    The game also tells scripts by itself: every script thread collects the messages of the types it registered (0xAEB720, group 0).
    A message: +0x10 type (index in the name table 0x6307790), +0x120 id of the victim, +0x124 id of who did it. The type is read
@@ -304,6 +330,15 @@ static const SITE SITES[] = {
     { 0x3C0D015, 0x3C2D830, h_any_type, 13, 1, "hurt by a type" },
     { 0x4BCED5D, 0x4BE8A80, h_recently, 14, 1, "hurt recently" },
     { 0x3C0D16C, 0x3C2D5B0, h_kind, 15, 1, "hurt by a kind of damage" },
+    { 0x3C0E22C, 0x2083F10, h_last_by, 21, 1, "last hurt by entity" },
+    { 0x3C0D0DE, 0x3C2D780, h_any_vehicle, 29, 1, "hurt by any vehicle" },
+    { 0x4BCD095, 0x4BE97F0, k_killer, 22, 0, "killer" },
+    { 0x4BCD897, 0x4BE9540, k_source, 23, 0, "source of death" },
+    { 0x4BCC11E, 0x4BEA1B0, k_cause, 24, 0, "cause of death" },
+    { 0x4BCD9EE, 0x4BE9500, k_time, 25, 0, "time of death" },
+    { 0x4BDCDA4, 0x4BDD8A0, k_stealth, 26, 0, "killed by stealth" },
+    { 0x4BDCE24, 0x4BDD870, k_takedown, 27, 0, "killed by takedown" },
+    { 0x4BD338E, 0x4BE60B0, k_headshot, 28, 0, "killed by headshot" },
 };
 #define NS (sizeof SITES / sizeof SITES[0])
 

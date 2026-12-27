@@ -109,11 +109,11 @@ static void report(void) {
         logs(nm); logs("\r\n");
     }
     u64 now = GetTickCount64(); u32 sum = 0;
-    for (u32 i = 0; i < 24; i++) sum += g_lies[i];
+    for (u32 i = 0; i < 32; i++) sum += g_lies[i];
     if (now - last > 30000 && lines < 240 && (sum != seen || !last || lines < 6)) {
         last = now; lines++; seen = sum;
         stamp((u32)now); logs("asked/hidden:");
-        for (u32 q = 0; q < 24; q++) if (g_asks[q]) { const char *nm = "?"; for (u32 i = 0; i < NS; i++) if (SITES[i].q == q) { nm = SITES[i].name; break; } logs(" "); logs(nm); logs(" "); logd(g_asks[q]); logs("/"); logd(g_lies[q]); logs(","); }
+        for (u32 q = 0; q < 32; q++) if (g_asks[q]) { const char *nm = "?"; for (u32 i = 0; i < NS; i++) if (SITES[i].q == q) { nm = SITES[i].name; break; } logs(" "); logs(nm); logs(" "); logd(g_asks[q]); logs("/"); logd(g_lies[q]); logs(","); }
         logs("\r\n");
     }
 }
