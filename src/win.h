@@ -35,7 +35,20 @@ static u64 t0;
 static void stamp(u32 t) { u32 d = t - (u32)t0; logs("  t="); logd(d / 1000); logs("."); logd(d / 100 % 10); logs("s "); }
 static int peek(u64 at, void *out, SIZE_T n) { SIZE_T got = 0; return ReadProcessMemory(GetCurrentProcess(), (const void *)at, out, n, &got) && got == n; }
 
+/* Tequila native: the program that loads this mod is the game itself (a copy of the game's exe with two sections added at its end, so a
+   larger SizeOfImage; nothing in it has moved). Elsewhere the game is an image that the program loads. */
+static u64 own_game(void) {
+    u64 b = (u64)GetModuleHandleW(0); u8 h[2]; u32 pe, id[2];
+    if (b && peek(b, h, 2) && h[0] == 'M' && h[1] == 'Z' && peek(b + 0x3c, &pe, 4) && pe < 0x1000 &&
+        peek(b + pe + 8, &id[0], 4) && peek(b + pe + 0x50, &id[1], 4) && id[0] == GAME_STAMP && id[1] >= GAME_SIZE && id[1] < GAME_SIZE + 0x1000000u) return b;
+    return 0;
+}
+/* There this runs while the mod is being loaded, before the game's first instruction and before Tequila makes its own changes, so nobody else is
+   writing to the code. What has to go on during play gets a thread of its own. */
+static void run(u32(WINAPI *f)(void *), void *arg) { HANDLE t = CreateThread(0, 0, f, arg, 0, 0); if (t) CloseHandle(t); }
+
 static u64 find_game(void) {
+    u64 mine = own_game(); if (mine) return mine;
     u64 own = (u64)GetModuleHandleW(0), me = (u64)g_self, a = 0x10000; MBI m;
     while (a < 0x7FFFFFFF0000ull && VirtualQuery((void *)a, &m, sizeof m)) {
         u64 b = (u64)m.BaseAddress, sz = m.RegionSize ? m.RegionSize : 0x1000;
@@ -118,15 +131,17 @@ static void report(void) {
     }
 }
 
+static void loop(void) { for (u32 i = 0;; i++) { g_now = (u32)GetTickCount64(); if (i % 25 == 0) report(); Sleep(10); } }
+static u32 WINAPI later(void *arg) { (void)arg; loop(); return 0; }
 static u32 WINAPI worker(void *arg) {
-    (void)arg;
+    int now = arg != 0;
     WCHAR m[600]; u32 n = GetModuleFileNameW(g_self, m, 590), dot = n;
     for (u32 i = n; i > 0; i--) { if (m[i - 1] == '.') { dot = i - 1; break; } if (m[i - 1] == '\\' || m[i - 1] == '/') break; }
     const WCHAR *ei = L".ini", *el = L".log";
     for (u32 i = 0; i < dot; i++) g_ini[i] = g_log[i] = m[i];
     for (u32 i = 0; i < 5; i++) { g_ini[dot + i] = ei[i]; g_log[dot + i] = el[i]; }
     g_logf = CreateFileW(g_log, 0x40000000, 1, 0, 2, 0x80, 0);
-    logs("VI No Mission Fail " VERSION " for VODKA (GTA VI Xbox Series 1.0.2.1)\r\n");
+    logs("VI No Mission Fail " VERSION " for VODKA and Tequila (GTA VI Xbox Series 1.0.2.1)\r\n");
     const WCHAR *S = L"NoMissionFail";
     g_on = GetPrivateProfileIntW(S, L"enabled", 1, g_ini) != 0;
     g_any = GetPrivateProfileIntW(S, L"any_killer", 0, g_ini) != 0;
@@ -137,12 +152,14 @@ static u32 WINAPI worker(void *arg) {
     while (GetTickCount64() - t0 < 30ull * 60 * 1000) {
         if (!base) base = find_game();
         if (base && !(bad = check(base))) {
-            logs("game at "); logx(base); logs("\r\n");
+            logs("game at "); logx(base); if (now) logs(" (Tequila native: the program is the game)"); logs("\r\n");
             int k = patch(base);
             logs("patched ("); logd((u64)k); logs(" questions)\r\n");
             if (!k) break;
-            for (u32 i = 0;; i++) { g_now = (u32)GetTickCount64(); if (i % 25 == 0) report(); Sleep(10); }
+            if (now) { run(later, 0); return 0; }
+            loop();
         }
+        if (now) { CloseHandle(g_logf); run(worker, 0); return 0; }   /* the code is not the original yet: wait for it as elsewhere */
         if (base && bad != told && GetTickCount64() - t0 > 20000) {
             told = bad; logs("code differs at +"); logx(bad); logs("; still waiting. A different game build is not supported.\r\n");
         }
@@ -155,8 +172,7 @@ BOOL WINAPI DllMain(HANDLE inst, u32 reason, void *res) {
     (void)res;
     if (reason == 1) {
         g_self = inst; DisableThreadLibraryCalls(inst);
-        HANDLE t = CreateThread(0, 0, worker, 0, 0, 0);
-        if (t) CloseHandle(t);
+        if (own_game()) worker((void *)1); else run(worker, 0);
     }
     return 1;
 }

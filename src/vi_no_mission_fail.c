@@ -25,7 +25,7 @@ typedef unsigned short WCHAR;
 #else
 #define ABI
 #endif
-#define VERSION "1.2"
+#define VERSION "1.3"
 
 /* ---- game addresses (offsets in the image) ---- */
 #define PED_RVA 0xAB56E38u         /* player ped pointer */
