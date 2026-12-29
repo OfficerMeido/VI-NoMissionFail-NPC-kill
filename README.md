@@ -1,4 +1,4 @@
-# VI No Mission Fail 1.2 for VODKA
+# VI No Mission Fail 1.3 for Vodka Continued and Tequila
 
 A native mod (`.asi`) for VODKA, for the Xbox Series build of GTA VI (`game_scarlett_master.exe`, version **1.0.2.1**).
 
@@ -50,5 +50,7 @@ Needs `clang`, `lld-link` and `llvm-dlltool`. Run `src/build.sh`.
 
 ## Credits
 
-- **[VODKA](https://github.com/skuza-oss/vodka)** and its contributors: the Xbox Series compatibility layer that loads the mod
+- **[Vodka Continued](https://codefloe.com/ClemEsBot1/vodka-continued)** by ClemEsBot1 and its contributors: the maintained version of VODKA that loads the mod
+- **VODKA** by skuza and its contributors: the original Xbox Series compatibility layer, now shut down
+- **[Tequila](https://github.com/recompdev/tequila)** and its contributors: the NVIDIA RTX layer with a native mode. Its source showed how native mode loads mods
 - **VISE** and its contributors: the list of the game's script function names, used while making this mod
